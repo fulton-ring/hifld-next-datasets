@@ -8,7 +8,6 @@ import json
 import shutil
 import sqlite3
 import tempfile
-from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import urljoin
 from uuid import uuid4
@@ -33,7 +32,7 @@ from .metadata_corrections import (
 )
 from .release import ReleasePointer
 from .validation import validate_candidate_tree
-from .workflow import _plan_outside_storage, prepared_plan_approval
+from .workflow import _plan_outside_storage, _release_timestamp, prepared_plan_approval
 
 POINTER_KEY = "_catalog/current.json"
 KIND = "discovery-metadata-revision-v1"
@@ -417,7 +416,7 @@ def prepare_metadata_release(
         f"releases/{generation}/catalog.json",
         _sha(catalog_body),
         len(catalog_body),
-        datetime.now(UTC).isoformat(),
+        _release_timestamp(),
     )
     (plan_dir / "pointer.json").write_bytes(selected.to_bytes())
     (plan_dir / "baseline_pointer.json").write_bytes(pointer_bytes)

@@ -533,3 +533,13 @@ class MetadataReleaseTests(unittest.TestCase):
                     plan["generation"],
                     _corrections(plan["corrections"]),
                 )
+
+    def test_prepared_pointer_uses_the_webapp_utc_timestamp_contract(self):
+        # The webapp's z.string().datetime() rejects numeric UTC offsets.
+        with tempfile.TemporaryDirectory() as directory:
+            _, plan_dir, _ = fixture(Path(directory).resolve())
+            pointer = json.loads((plan_dir / "pointer.json").read_text())
+            self.assertRegex(
+                pointer["published_at"],
+                r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$",
+            )
