@@ -2708,7 +2708,6 @@ def _build_tippecanoe_cmd(
         "--drop-densest-as-needed",
         "--extend-zooms-if-still-dropping",
         "--force",
-        "--maximum-zoom=14",
         f"--temporary-directory={pmtiles_path.parent}",
     ]
     if len(fgb_files) > 1:
@@ -2759,7 +2758,10 @@ async def _create_and_upload_pmtiles(
                 layer_filename,
             )
             pmtiles_path.unlink(missing_ok=True)
-            cmd = [argument for argument in cmd if argument != "-zg"]
+            cmd = [
+                "--maximum-zoom=14" if argument == "-zg" else argument
+                for argument in cmd
+            ]
             command_text = shlex.join(cmd)
             returncode, stderr_tail = _run_streaming_command(
                 cmd,

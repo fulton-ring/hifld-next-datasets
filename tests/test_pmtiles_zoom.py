@@ -49,6 +49,7 @@ class PMTilesZoomFallbackTests(unittest.TestCase):
         self.assertEqual(result, "uploaded")
         self.assertEqual(len(commands), 2)
         self.assertIn("-zg", commands[0])
+        self.assertNotIn("--maximum-zoom=14", commands[0])
         self.assertNotIn("-zg", commands[1])
         self.assertIn("--maximum-zoom=14", commands[1])
         warning.assert_called_once()

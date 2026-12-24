@@ -14,6 +14,7 @@ from urllib.parse import urljoin, urlparse
 from uuid import uuid4
 
 from dagster_hifld.provenance import INPUT_URL_FIELDS, validate_provenance
+from .nfhl_identity import validate_nfhl_flood_zone_identity
 from .release import semantic_version_key
 
 CATALOG_APPLICATION_ID = 0x4849464C
@@ -218,6 +219,16 @@ def _root_metadata(
     return record.collection_title, record.collection_description or ""
 
 
+def _validate_record_identities(records: tuple[CatalogRecord, ...]) -> None:
+    for record in records:
+        validate_nfhl_flood_zone_identity(
+            record.version_path,
+            record.title,
+            record.geometry_type,
+            (column.name for column in record.columns),
+        )
+
+
 def _apply_schema(connection: sqlite3.Connection) -> None:
     schema = Path(__file__).with_name("catalog_schema.sql").read_text(encoding="utf-8")
     connection.executescript(schema)
@@ -231,6 +242,7 @@ def build_catalog_sqlite(
     root_href: str = "catalog.json",
 ) -> str:
     """Build a closed, validated SQLite projection from typed publishing records."""
+    _validate_record_identities(records)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
         destination.unlink()
@@ -274,6 +286,7 @@ def update_catalog_sqlite(
     catalog_generation: str | None = None,
 ) -> str:
     """Idempotently add or replace versions while retaining unrelated records."""
+    _validate_record_identities(records)
     generation = catalog_generation or str(uuid4())
     if not destination.exists():
         return build_catalog_sqlite(destination, records, catalog_generation=generation)
@@ -610,6 +623,7 @@ def render_portolan_tree(
     root: Path, records: tuple[CatalogRecord, ...], *, public_root: str | None = None
 ) -> None:
     """Render deterministic STAC Catalog/Collection JSON and companion docs."""
+    _validate_record_identities(records)
     root_title, root_description = _root_metadata(records)
     _write_json(
         root / "catalog.json",
