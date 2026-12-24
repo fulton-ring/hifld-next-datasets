@@ -143,6 +143,39 @@ release `dagster` in GKE `hifld-prod`, namespace `hifld-next-datasets`).
 Production publication requires independent release approval of the exact staged
 inventory. Staging runs never run `publish/promote`.
 
+### PMTiles visualization
+
+PMTiles is a lossy map representation. Use the version-pinned GeoParquet assets
+for feature counts, joins, areas and precise distance analysis; consult their
+source and quality metadata before analysis. Tiles can simplify, clip, duplicate
+or omit features and omit attributes whose values are null. A top-zoom tile is
+not a complete substitute for the source features.
+
+The converter uses Tippecanoe's adaptive maximum zoom (`-zg`), based on feature
+spacing, and can extend it when density dropping requires it. Read the archive
+header and `vector_layers` metadata for its actual zoom range, layer names and
+fields; zoom 14 is not a guaranteed minimum or maximum. A source with fewer
+than two distinct feature locations cannot use zoom guessing and falls back to
+an explicit maximum zoom of 14. This fallback does not set ordinary layers'
+zoom policy. See [Tippecanoe's zoom options](https://github.com/felt/tippecanoe#zoom-levels).
+
+Treat tile feature IDs as archive-local. They are not a supported join key to
+GeoParquet rows or another release. A source `OBJECTID` is not automatically a
+persistent cross-version identifier; a dataset needs a validated source-key
+contract before publishing such a mapping. Existing versioned archives remain
+unchanged by converter updates.
+
+### Catalog discovery
+
+Resolve [`_catalog/current.json`](https://hifld.publicenvirodata.org/storage/_catalog/current.json)
+under the public storage root, then use its `root_key` for the STAC root and
+`catalog_key` for the matching SQLite catalog. Retain that generation while
+traversing its links so discovery uses one immutable release. The webapp and
+feature server already use this pointer; older bucket-root `catalog.json`
+objects may describe an earlier release and are not the current-release selector.
+Publishing commits the complete release through the pointer rather than
+updating legacy root objects separately.
+
 ### License
 
 The archived HIFLD Open inventory records the operator-confirmed public-domain status as `CC-PDM-1.0` and writes a collection-level `LICENSE.md` notice. The Dagster Portolan catalog asset applies this status only when `HIFLD_PORTOLAN_ARCHIVE_PUBLIC_DOMAIN=1`. It applies only to the archived `hifld` collection. Future uploads remain `license: "other"` unless rights are supplied; an explicit `license_href` takes precedence over the archive notice.
