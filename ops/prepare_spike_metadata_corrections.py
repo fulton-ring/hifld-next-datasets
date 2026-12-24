@@ -7,14 +7,11 @@ import json
 from pathlib import Path
 
 from dagster_hifld.portolan.metadata_corrections import CatalogMetadataCorrection
+from dagster_hifld.portolan.metadata_release import prepare_metadata_release
 from dagster_hifld.portolan.nfhl_identity import (
     LEGACY_FLOOD_ZONE_DESCRIPTION,
     LEGACY_FLOOD_ZONE_TITLE,
     LEGACY_FLOOD_ZONE_VERSION_PATH,
-)
-from dagster_hifld.portolan.workflow import (
-    PortolanPublishRequest,
-    prepare_portolan_release_bundle,
 )
 from dagster_hifld.resources import PublishedStorageResource
 
@@ -79,18 +76,11 @@ def main() -> None:
     pointer = json.loads((args.published_dir / "_catalog/current.json").read_text())
     current_tree = args.published_dir / "releases" / pointer["generation"]
     corrections = spike_metadata_corrections(current_tree)
-    request = PortolanPublishRequest(
-        "hifld",
-        "hospitals-3",
-        "hospitals-3",
-        "v1.1.0",
-        "Hospitals",
-        "Hospital locations",
-        "HIFLD",
+    plan = prepare_metadata_release(
+        published,
+        args.plan_dir,
         public_root=args.public_root,
-    )
-    plan = prepare_portolan_release_bundle(
-        (), request, published, args.plan_dir, metadata_corrections=corrections
+        corrections=corrections,
     )
     print(
         json.dumps(
