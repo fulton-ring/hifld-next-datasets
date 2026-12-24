@@ -43,6 +43,7 @@ from .catalog import (
     update_catalog_sqlite,
     version_sort_key,
 )
+from .metadata_corrections import CatalogMetadataCorrection, apply_catalog_metadata_corrections
 from .pmtiles import extract_vector_layer_ids
 from .provenance import (attach_published_provenance, prepared_asset_dependencies,
                          verify_prepared_asset_dependencies, verify_prepared_metadata_dependencies,
@@ -286,6 +287,38 @@ def columns_from_dictionary(dictionary: object) -> tuple[ColumnRecord, ...]:
             )
         )
     return tuple(enriched)
+
+
+def columns_for_converted_asset(
+    described: tuple[ColumnRecord, ...], facts: GeoParquetFacts
+) -> tuple[ColumnRecord, ...]:
+    """Describe callable physical fields while retaining same-name source notes.
+
+    Archived dictionaries remain available as source documents, but cannot name
+    queryable columns after a historical format conversion renamed a field.
+    No name mapping is inferred: an unmatched physical column gets its own facts.
+    """
+    authored = {column.name: column for column in described}
+    result = []
+    for physical in facts.columns:
+        source = authored.get(physical.name)
+        if source is None:
+            data_type = physical.data_type
+            if physical.is_geometry:
+                data_type = "geometry"
+            elif data_type.startswith(("int", "uint")):
+                data_type = "integer"
+            elif data_type.startswith(("float", "double", "decimal")):
+                data_type = "float"
+            elif data_type == "bool":
+                data_type = "boolean"
+            result.append(replace(physical, data_type=data_type))
+        else:
+            result.append(replace(source, ordinal=physical.ordinal,
+                                  nullable=physical.nullable,
+                                  is_geometry=physical.is_geometry,
+                                  null_count=physical.null_count))
+    return tuple(result)
 
 
 def validate_converted_columns(
@@ -731,6 +764,8 @@ def _prepare_portolan_record(
     columns = columns_from_dictionary(source_dictionary)
     if convert:
         validate_converted_columns(columns, facts)
+    else:
+        columns = columns_for_converted_asset(columns, facts)
     source_quality = json.loads(
         staging_storage.read_bytes(
             request.dataset_slug,
@@ -1195,6 +1230,7 @@ def apply_selected_portolan_catalog(request: PortolanPublishRequest, staging: St
 def prepare_portolan_release_bundle(
     records: tuple[CatalogRecord, ...], request: PortolanPublishRequest,
     published_base: PublishedStorageResource, plan_dir: Path, *, execution_binding: dict | None = None,
+    metadata_corrections: tuple[CatalogMetadataCorrection, ...] = (),
 ) -> dict:
     """Prepare exact immutable STAC/SQLite/pointer bytes without public writes.
 
@@ -1222,7 +1258,16 @@ def prepare_portolan_release_bundle(
     database = root / "_catalog" / "catalog.sqlite"
     database.parent.mkdir(parents=True, exist_ok=True)
     root_href = f"{release_root}/catalog.json"
-    if database.exists():
+    if not records and metadata_corrections:
+        if previous_pointer is None or not database.exists():
+            raise ValueError("Metadata corrections require an existing accepted catalog")
+        with sqlite3.connect(database) as connection:
+            connection.execute(
+                "UPDATE catalog_metadata SET catalog_generation = ?, created_at = ?, root_href = ? WHERE singleton = 1",
+                (generation, _release_timestamp(), root_href),
+            )
+        database_generation = generation
+    elif database.exists():
         try:
             database_generation = update_catalog_sqlite(
                 database, records, catalog_generation=generation
@@ -1246,7 +1291,8 @@ def prepare_portolan_release_bundle(
         )
     if database_generation != generation:
         raise RuntimeError("Catalog generation did not match release generation.")
-    render_portolan_tree(root, records, public_root=release_root)
+    if records or not metadata_corrections:
+        render_portolan_tree(root, records, public_root=release_root)
     _merge_and_rebase_release_documents(
         root,
         previous_documents,
@@ -1258,6 +1304,7 @@ def prepare_portolan_release_bundle(
         release_root,
         previous_release=previous_pointer is not None,
     )
+    apply_catalog_metadata_corrections(root, metadata_corrections)
     normalize_candidate_tree(
         root,
         source_publisher=lambda version_path: _source_publisher_from_storage(
@@ -1299,7 +1346,8 @@ def prepare_portolan_release_bundle(
             "asset_dependencies": asset_dependencies, "public_root": request.public_root.rstrip("/"),
             "selected_versions": [{"collection": record.collection_slug, "dataset": record.dataset_slug,
                                    "file": record.file_slug, "version": record.version_label} for record in records],
-            "execution_binding": execution_binding}
+            "execution_binding": execution_binding,
+            "metadata_corrections": [correction.to_dict() for correction in metadata_corrections]}
     write_json_atomic(plan_dir / "bundle_plan.json", plan)
     return plan
 
@@ -1513,6 +1561,7 @@ def _is_catalog_bundle_key(key: str) -> bool:
         "AGENTS.md",
         "README.md",
         "LICENSE.md",
+        "output_dictionary.json",
     }
 
 
