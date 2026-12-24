@@ -207,7 +207,7 @@ class CatalogMetadataCorrectionTests(unittest.TestCase):
         )
         from dagster_hifld.resources import PublishedStorageResource
 
-        with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+        with tempfile.TemporaryDirectory(dir=Path(tempfile.gettempdir()).resolve()) as directory:
             base = Path(directory)
             published_root = base / "published"
             generation = str(uuid4())
