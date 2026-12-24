@@ -7,20 +7,22 @@ existing asset references, including old MD5 or missing checksum values. It does
 not reread or reaccept feature data, source authority, licensing or geometries.
 Current-pointer presence alone is not proof of modern baseline acceptance.
 
-Use this for reviewed version-specific column renames/descriptions and layer
-titles/descriptions. Raw values, physical data files and original asset
-descriptors remain unchanged. Corrections add a new authoritative output
-dictionary inside the new discovery generation. Source dictionaries remain
-historical documents. Proposed clinical corrections, geometry repairs, new
-assets and changes to rights need the ordinary data release process.
+Use this for reviewed version titles and descriptions. Preserve published column
+names, types, order, structure, annotations, statistics, authored dictionaries,
+and all data assets. Schema changes require a separate source/publication review;
+readers or adapters handle historical catalog/physical schema differences.
+Display corrections do not create output dictionaries or dictionary links.
+Proposed clinical corrections, geometry repairs, new assets and changes to rights
+need the ordinary data release process.
 
 ## Prepare and inspect
 
 Supply a JSON array of `CatalogMetadataCorrection` fields. Each entry requires
 `version_path` and an evidence-bearing `reason`; optional fields are `title`,
-`description`, `column_renames` and `column_descriptions`. Pairs are JSON arrays.
+`description`. Legacy `column_renames` and `column_descriptions` keys are rejected
+before any release writes, including when their values are empty.
 The existing `ops.prepare_spike_metadata_corrections.spike_metadata_corrections`
-function provides the four reviewed HIFLD metadata proposals, not acceptance.
+function provides the three HIFLD display metadata proposals, not acceptance.
 
 ```sh
 uv run python -m dagster_hifld.portolan.metadata_release prepare \
@@ -45,7 +47,8 @@ bytes, `baseline_pointer.json`, proposed `pointer.json`, and
 baseline-document inventory, explicit corrections, inherited-reference scope,
 new object hashes and implementation digest. The candidate must preserve the
 SQLite/STAC version populations, every original asset/location/object,
-feature counts, geometry/CRS, column types/nullability/statistics, source
+feature counts, geometry/CRS, the complete SQLite `columns` table and STAC
+`table:columns` values, source
 provenance, rights and quality metadata. Discovery links are rebased to the new
 generation, including old canonical AGENTS/README links where a matching
 captured document exists. Full existing STAC validation still runs; no broad

@@ -17,8 +17,6 @@ class CatalogMetadataCorrection:
     reason: str
     title: str | None = None
     description: str | None = None
-    column_renames: tuple[tuple[str, str], ...] = ()
-    column_descriptions: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         path = PurePosixPath(self.version_path)
@@ -42,12 +40,7 @@ class CatalogMetadataCorrection:
 def apply_catalog_metadata_corrections(
     root: Path, corrections: tuple[CatalogMetadataCorrection, ...]
 ) -> None:
-    """Update SQLite and discovery documents without changing source/data assets.
-
-    This runs before the existing bundle validation and exact-byte inventory.
-    Original source dictionaries remain original documents, not a claim that
-    their historical field names are callable physical GeoParquet columns.
-    """
+    """Correct display titles/descriptions, preserving all schema and assets."""
     if len({item.version_path for item in corrections}) != len(corrections):
         raise ValueError("Only one metadata correction per version is permitted")
     documents: dict[Path, dict] = {}
@@ -56,7 +49,7 @@ def apply_catalog_metadata_corrections(
         for correction in corrections:
             version = correction.version_path
             row = connection.execute(
-                "SELECT file_path,is_latest,feature_id_column FROM versions WHERE version_path = ?",
+                "SELECT file_path,is_latest FROM versions WHERE version_path = ?",
                 (version,),
             ).fetchone()
             if row is None:
@@ -67,50 +60,6 @@ def apply_catalog_metadata_corrections(
                 raise ValueError(
                     "Metadata correction STAC identity differs from SQLite"
                 )
-            table_columns = document.get("table:columns")
-            if not isinstance(table_columns, list):
-                raise TypeError("Metadata correction requires STAC table columns")
-            stac_names = [column["name"] for column in table_columns]
-            sqlite_names = [
-                column[0]
-                for column in connection.execute(
-                    "SELECT name FROM columns WHERE version_path = ? ORDER BY ordinal",
-                    (version,),
-                )
-            ]
-            if stac_names != sqlite_names:
-                raise ValueError("Existing STAC and SQLite columns disagree")
-            for old, new in correction.column_renames:
-                if old not in stac_names or new in stac_names or not new.strip():
-                    raise ValueError(
-                        "Metadata column rename source absent or target collides"
-                    )
-                connection.execute(
-                    "UPDATE columns SET name = ? WHERE version_path = ? AND name = ?",
-                    (new, version, old),
-                )
-                for column in table_columns:
-                    if column["name"] == old:
-                        column["name"] = new
-                stac_names[stac_names.index(old)] = new
-                if row[2] == old:
-                    connection.execute(
-                        "UPDATE versions SET feature_id_column = ? WHERE version_path = ?",
-                        (new, version),
-                    )
-                    document["hifld:feature_id_column"] = new
-            for name, description in correction.column_descriptions:
-                if name not in stac_names or not description.strip():
-                    raise ValueError(
-                        "Metadata column description requires an existing field"
-                    )
-                connection.execute(
-                    "UPDATE columns SET description = ? WHERE version_path = ? AND name = ?",
-                    (description, version, name),
-                )
-                for column in table_columns:
-                    if column["name"] == name:
-                        column["description"] = description
             for name in ("title", "description"):
                 value = getattr(correction, name)
                 if value is not None:
@@ -121,47 +70,6 @@ def apply_catalog_metadata_corrections(
                     "scope": "Discovery metadata only; original source documents and data assets are unchanged.",
                 }
             )
-            output_dictionary_path = path.parent / "metadata/output_dictionary.json"
-            output_dictionary = {
-                "name": version,
-                "title": document["title"],
-                "description": document["description"],
-                "columns": table_columns,
-                "metadata_corrections": document["hifld:metadata_corrections"],
-                "scope": "Authoritative discovery/output schema; source dictionaries remain unchanged.",
-            }
-            documents[output_dictionary_path] = output_dictionary
-            self_href = next(
-                (
-                    link["href"]
-                    for link in document.get("links", [])
-                    if link.get("rel") == "self"
-                ),
-                "collection.json",
-            )
-            output_href = (
-                self_href.rsplit("/", 1)[0] + "/metadata/output_dictionary.json"
-                if "/" in self_href
-                else "metadata/output_dictionary.json"
-            )
-            document.setdefault("links", []).append(
-                {
-                    "rel": "describedby",
-                    "type": "application/json",
-                    "href": output_href,
-                    "title": "Corrected output dictionary (authoritative discovery schema)",
-                }
-            )
-            for asset in document.get("assets", {}).values():
-                if "data_dictionary.json" in asset.get("href", ""):
-                    document["links"].append(
-                        {
-                            "rel": "via",
-                            "type": "application/json",
-                            "href": asset["href"],
-                            "title": "Original source dictionary (historical field names)",
-                        }
-                    )
             documents[path] = document
             docs.append(
                 (
