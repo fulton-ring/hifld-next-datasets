@@ -181,3 +181,10 @@ not here.
   GKE `hifld-prod`, namespace `hifld-next-datasets`).
 - Production publication requires independent release approval of the exact
   staged inventory. Staging runs must never run `publish/promote`.
+
+### Preserve published dataset schemas
+
+- Spike repairs and display metadata corrections must preserve published dataset column names, types, order, structure, annotations, statistics, and authored dictionaries. Dataset schema changes are a separate explicitly reviewed source/publication decision.
+- Handle historical catalog/physical schema differences in readers or adapters. Catalog-only refreshes retain authored columns; never project physical GeoParquet fields over the authored dictionary.
+- Metadata corrections may change titles and version descriptions only. Preserve the entire SQLite `columns` table, STAC `table:columns`, original dictionary assets and links; do not synthesize authoritative output dictionaries.
+- Keep source `ID`/`id` preservation in conversion and the exact-name publication gate for `convert=True`. Historical `convert=False` refreshes intentionally retain their authored schema.

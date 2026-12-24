@@ -33,11 +33,6 @@ def spike_metadata_corrections(
         )
     return (
         CatalogMetadataCorrection(
-            "hifld/hospitals-3/hospitals-3/v1.1.0",
-            "The published v1.1.0 GeoParquet physical schema uses source_ID; the original source/tile schema uses ID. See agent-content-demos#267.",
-            column_renames=(("ID", "source_ID"),),
-        ),
-        CatalogMetadataCorrection(
             LEGACY_FLOOD_ZONE_VERSION_PATH,
             "Published Point geometry and HWM_ID/HWM_SOURCE fields identify high-water marks. FEMA NFHL layer12 is High Water Marks; layer28 is Flood Hazard Zones. See agent-content-demos#182.",
             title=LEGACY_FLOOD_ZONE_TITLE,
@@ -46,12 +41,13 @@ def spike_metadata_corrections(
         CatalogMetadataCorrection(
             "hifld/private-schools/private-schools/v1.0.0",
             "Observed archived COUNTYFIPS values mix county+state and state+county ordering; original values are preserved. See agent-content-demos#243.",
-            column_descriptions=(
+            description=json.loads(
                 (
-                    "COUNTYFIPS",
-                    "Raw archived source code with mixed ordering; not a validated five-digit Census county GEOID. Maine examples include Aroostook 00323 and Penobscot 01923 (county+state), but Washington 23029 (state+county). Preserve leading zeros; verify county name and state before joining, and do not reverse every value. Geography vintage is not established by this field.",
-                ),
-            ),
+                    current_tree
+                    / "hifld/private-schools/private-schools/v1.0.0/collection.json"
+                ).read_text()
+            )["description"]
+            + "\n\nCOUNTYFIPS warning: raw archived source codes mix county+state and state+county ordering; this field is not a validated five-digit Census county GEOID. Preserve leading zeros and verify county name and state before joining. Do not reverse every value. Geography vintage is not established by this field.",
         ),
         CatalogMetadataCorrection(
             territory_version,

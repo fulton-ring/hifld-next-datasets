@@ -176,6 +176,7 @@ def _inherited_projection(root: Path, release_root: str) -> dict:
             "asset_objects",
             "quality",
             "tags",
+            "columns",
         ]:
             rows = connection.execute(f"SELECT * FROM {table}").fetchall()
             tables[table] = sorted(
@@ -187,9 +188,6 @@ def _inherited_projection(root: Path, release_root: str) -> dict:
         for row in tables["files"]:
             row[file_columns.index("title")] = None
             row[file_columns.index("description")] = None
-        tables["column_facts"] = connection.execute(
-            "SELECT column_path,version_path,ordinal,data_type,nullable,is_geometry,null_count,unique_count,min_value,max_value,statistics_json FROM columns ORDER BY column_path"
-        ).fetchall()
         for table, field in [
             ("collections", "catalog_href"),
             ("datasets", "catalog_href"),
@@ -211,37 +209,17 @@ def _inherited_projection(root: Path, release_root: str) -> dict:
                 "links",
                 "title",
                 "description",
-                "table:columns",
                 "hifld:metadata_corrections",
             }
         }
-        protected["column_facts"] = [
-            {
-                key: value
-                for key, value in column.items()
-                if key not in {"name", "description"}
-            }
-            for column in document.get("table:columns", [])
-        ]
         stac[name] = protected
     return {"sqlite": tables, "stac": stac}
 
 
 def _corrections(values: list[dict]) -> tuple[CatalogMetadataCorrection, ...]:
-    return tuple(
-        CatalogMetadataCorrection(
-            **{
-                **item,
-                "column_renames": tuple(
-                    tuple(pair) for pair in item.get("column_renames", [])
-                ),
-                "column_descriptions": tuple(
-                    tuple(pair) for pair in item.get("column_descriptions", [])
-                ),
-            }
-        )
-        for item in values
-    )
+    # The dataclass accepts display fields only. Reject legacy schema-edit keys,
+    # including empty ones, before deriving or writing a release.
+    return tuple(CatalogMetadataCorrection(**item) for item in values)
 
 
 def _derive(

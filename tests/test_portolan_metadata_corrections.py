@@ -47,85 +47,31 @@ class CatalogMetadataCorrectionTests(unittest.TestCase):
         build_catalog_sqlite(root / "_catalog/catalog.sqlite", records)
         render_portolan_tree(root, records)
 
-    def test_rename_is_version_scoped_and_preserves_statistics_and_original_assets(
-        self,
-    ):
+    def test_schema_correction_config_is_rejected_without_writes(self):
+        from dagster_hifld.portolan.metadata_release import _corrections
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self._tree(root)
-            correction = CatalogMetadataCorrection(
-                "hifld/hospitals-3/hospitals-3/v1.1.0",
-                "Published GeoParquet uses source_ID after historical conversion.",
-                column_renames=(("ID", "source_ID"),),
-            )
-            before = json.loads(
-                (root / correction.version_path / "collection.json").read_text()
-            )
-            apply_catalog_metadata_corrections(root, (correction,))
-            after = json.loads(
-                (root / correction.version_path / "collection.json").read_text()
-            )
-            self.assertEqual(after["table:columns"][0]["name"], "source_ID")
-            self.assertEqual(after["assets"], before["assets"])
-            corrected_dictionary = json.loads(
-                (
-                    root / correction.version_path / "metadata/output_dictionary.json"
-                ).read_text()
-            )
-            self.assertEqual(corrected_dictionary["columns"][0]["name"], "source_ID")
-            self.assertTrue(
-                any(
-                    link.get("title", "").startswith("Corrected output dictionary")
-                    for link in after["links"]
-                )
-            )
-            self.assertIn(
-                "original source documents",
-                after["hifld:metadata_corrections"][0]["scope"],
-            )
-            with sqlite3.connect(root / "_catalog/catalog.sqlite") as connection:
-                self.assertEqual(
-                    connection.execute(
-                        "SELECT version_path,name,data_type,nullable,description FROM columns ORDER BY version_path"
-                    ).fetchall(),
-                    [
-                        (
-                            "hifld/hospitals-3/hospitals-3/v1.0.0",
-                            "ID",
-                            "string",
-                            0,
-                            "Original source identifier",
-                        ),
-                        (
-                            correction.version_path,
-                            "source_ID",
-                            "string",
-                            0,
-                            "Original source identifier",
-                        ),
-                    ],
-                )
+            before = {
+                p.relative_to(root): p.read_bytes()
+                for p in root.rglob("*") if p.is_file()
+            }
+            for field in ("column_renames", "column_descriptions"):
+                for value in ([], [["ID", "source_ID"]]):
+                    with self.subTest(field=field, value=value), self.assertRaises(TypeError):
+                        corrections = _corrections([{
+                            "version_path": "hifld/hospitals-3/hospitals-3/v1.1.0",
+                            "reason": "Legacy schema edit",
+                            field: value,
+                        }])
+                        apply_catalog_metadata_corrections(root, corrections)
+            self.assertEqual(before, {
+                p.relative_to(root): p.read_bytes()
+                for p in root.rglob("*") if p.is_file()
+            })
 
-    def test_rejects_absent_version_absent_field_and_name_collision(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self._tree(root)
-            version = "hifld/hospitals-3/hospitals-3/v1.1.0"
-            for correction in (
-                CatalogMetadataCorrection(
-                    version + "-absent", "Reason", column_renames=(("ID", "source_ID"),)
-                ),
-                CatalogMetadataCorrection(
-                    version, "Reason", column_renames=(("missing", "source_ID"),)
-                ),
-                CatalogMetadataCorrection(
-                    version, "Reason", column_renames=(("ID", "ID"),)
-                ),
-            ):
-                with self.subTest(correction=correction), self.assertRaises(ValueError):
-                    apply_catalog_metadata_corrections(root, (correction,))
-
-    def test_title_and_code_note_are_projected_to_stac_sqlite_and_search(self):
+    def test_display_correction_preserves_schema_dictionaries_and_links(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self._tree(root)
@@ -134,20 +80,26 @@ class CatalogMetadataCorrectionTests(unittest.TestCase):
                 "Verified metadata correction",
                 title="Hospital sites",
                 description="Locations, not service availability",
-                column_descriptions=(
-                    ("ID", "Raw source identifier; retain leading zeros."),
-                ),
             )
+            path = root / correction.version_path / "collection.json"
+            before = json.loads(path.read_text())
+            dictionary = path.parent / "metadata/data_dictionary.json"
+            dictionary.parent.mkdir(exist_ok=True)
+            dictionary.write_bytes(b'{"authored": "unchanged"}')
+            with sqlite3.connect(root / "_catalog/catalog.sqlite") as connection:
+                columns_before = connection.execute("SELECT * FROM columns").fetchall()
             apply_catalog_metadata_corrections(root, (correction,))
             document = json.loads(
                 (root / correction.version_path / "collection.json").read_text()
             )
             self.assertEqual(document["title"], correction.title)
-            self.assertEqual(
-                document["table:columns"][0]["description"],
-                correction.column_descriptions[0][1],
-            )
+            self.assertEqual(document["table:columns"], before["table:columns"])
+            self.assertEqual(document["links"], before["links"])
+            self.assertEqual(document["assets"], before["assets"])
+            self.assertEqual(dictionary.read_bytes(), b'{"authored": "unchanged"}')
+            self.assertFalse((path.parent / "metadata/output_dictionary.json").exists())
             with sqlite3.connect(root / "_catalog/catalog.sqlite") as connection:
+                self.assertEqual(connection.execute("SELECT * FROM columns").fetchall(), columns_before)
                 self.assertEqual(
                     connection.execute(
                         "SELECT title,description FROM files"
@@ -247,8 +199,8 @@ class CatalogMetadataCorrectionTests(unittest.TestCase):
             )
             correction = CatalogMetadataCorrection(
                 "hifld/hospitals-3/hospitals-3/v1.1.0",
-                "Physical schema evidence",
-                column_renames=(("ID", "source_ID"),),
+                "Verified description evidence",
+                description="Verified display description",
             )
             plan_dir = base / "plan"
             plan = prepare_portolan_release_bundle(
@@ -267,7 +219,7 @@ class CatalogMetadataCorrectionTests(unittest.TestCase):
                         "SELECT name FROM columns WHERE version_path = ?",
                         (correction.version_path,),
                     ).fetchone()[0],
-                    "source_ID",
+                    "ID",
                 )
                 self.assertEqual(
                     connection.execute(
@@ -276,7 +228,7 @@ class CatalogMetadataCorrectionTests(unittest.TestCase):
                     original_root_title,
                 )
             output = f"tree/{correction.version_path}/metadata/output_dictionary.json"
-            self.assertIn(output, {item["path"] for item in plan["objects"]})
+            self.assertNotIn(output, {item["path"] for item in plan["objects"]})
             self.assertEqual(
                 plan["metadata_corrections"][0]["version_path"], correction.version_path
             )

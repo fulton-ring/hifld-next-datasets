@@ -89,8 +89,8 @@ def fixture(root):
     published.write_key(POINTER_KEY, pointer.to_bytes())
     correction = CatalogMetadataCorrection(
         VERSION,
-        "Actual physical column is source_ID.",
-        column_renames=(("ID", "source_ID"),),
+        "Verified display title correction.",
+        title="Hospital sites",
     )
     plan_dir = root / "plan"
     plan = prepare_metadata_release(
@@ -165,12 +165,12 @@ class MetadataReleaseTests(unittest.TestCase):
             ) as connection:
                 self.assertEqual(
                     connection.execute("SELECT name FROM columns").fetchall(),
-                    [("source_ID",)],
+                    [("ID",)],
                 )
                 self.assertEqual(
                     connection.execute("SELECT * FROM assets").fetchall(), assets
                 )
-            self.assertTrue(
+            self.assertFalse(
                 (
                     plan_dir / "tree" / VERSION / "metadata/output_dictionary.json"
                 ).is_file()
@@ -297,6 +297,55 @@ class MetadataReleaseTests(unittest.TestCase):
                     plan["generation"],
                     _corrections(plan["corrections"]),
                 )
+
+    def test_complete_column_schema_is_protected_during_derivation(self):
+        mutations = (
+            ("sqlite", "name", "renamed"),
+            ("sqlite", "description", "Changed annotation"),
+            ("sqlite", "data_type", "integer"),
+            ("stac", "name", "renamed"),
+            ("stac", "description", "Changed annotation"),
+            ("stac", "type", "integer"),
+            ("stac", "numUniqueValues", 999),
+        )
+        for location, field, value in mutations:
+            with (
+                self.subTest(location=location, field=field),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory).resolve()
+                _, plan_dir, plan = fixture(root)
+
+                def tamper(tree, corrections):
+                    apply_catalog_metadata_corrections(tree, corrections)
+                    if location == "sqlite":
+                        with sqlite3.connect(
+                            tree / "_catalog/catalog.sqlite"
+                        ) as connection:
+                            connection.execute(
+                                f"UPDATE columns SET {field} = ?", (value,)
+                            )
+                    else:
+                        path = tree / VERSION / "collection.json"
+                        document = json.loads(path.read_text())
+                        document["table:columns"][0][field] = value
+                        path.write_text(json.dumps(document))
+
+                with (
+                    patch(
+                        "dagster_hifld.portolan.metadata_release.apply_catalog_metadata_corrections",
+                        tamper,
+                    ),
+                    self.assertRaisesRegex(ValueError, "inherited assets"),
+                ):
+                    _derive(
+                        plan_dir / "baseline",
+                        root / "tampered-tree",
+                        PUBLIC + "/releases/" + plan["baseline"]["pointer"]["generation"],
+                        PUBLIC + "/releases/" + plan["generation"],
+                        plan["generation"],
+                        _corrections(plan["corrections"]),
+                    )
 
     def test_incomplete_baseline_is_not_accepted_by_listing_alone(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -483,7 +532,7 @@ class MetadataReleaseTests(unittest.TestCase):
                 return original(storage, key)
 
             correction = CatalogMetadataCorrection(
-                VERSION, "Reason", column_renames=(("ID", "source_ID"),)
+                VERSION, "Reason", title="Hospital sites"
             )
             with patch.object(
                 PublishedStorageResource, "read_key", no_baseline_download

@@ -289,38 +289,6 @@ def columns_from_dictionary(dictionary: object) -> tuple[ColumnRecord, ...]:
     return tuple(enriched)
 
 
-def columns_for_converted_asset(
-    described: tuple[ColumnRecord, ...], facts: GeoParquetFacts
-) -> tuple[ColumnRecord, ...]:
-    """Describe callable physical fields while retaining same-name source notes.
-
-    Archived dictionaries remain available as source documents, but cannot name
-    queryable columns after a historical format conversion renamed a field.
-    No name mapping is inferred: an unmatched physical column gets its own facts.
-    """
-    authored = {column.name: column for column in described}
-    result = []
-    for physical in facts.columns:
-        source = authored.get(physical.name)
-        if source is None:
-            data_type = physical.data_type
-            if physical.is_geometry:
-                data_type = "geometry"
-            elif data_type.startswith(("int", "uint")):
-                data_type = "integer"
-            elif data_type.startswith(("float", "double", "decimal")):
-                data_type = "float"
-            elif data_type == "bool":
-                data_type = "boolean"
-            result.append(replace(physical, data_type=data_type))
-        else:
-            result.append(replace(source, ordinal=physical.ordinal,
-                                  nullable=physical.nullable,
-                                  is_geometry=physical.is_geometry,
-                                  null_count=physical.null_count))
-    return tuple(result)
-
-
 def validate_converted_columns(
     columns: tuple[ColumnRecord, ...], facts: GeoParquetFacts
 ) -> None:
@@ -764,8 +732,6 @@ def _prepare_portolan_record(
     columns = columns_from_dictionary(source_dictionary)
     if convert:
         validate_converted_columns(columns, facts)
-    else:
-        columns = columns_for_converted_asset(columns, facts)
     source_quality = json.loads(
         staging_storage.read_bytes(
             request.dataset_slug,

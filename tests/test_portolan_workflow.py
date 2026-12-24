@@ -237,7 +237,7 @@ class PortolanWorkflowTests(PublicationMechanicsMixin, unittest.TestCase):
                 )
             self.assertEqual(catalog_storage.read_key("_catalog/current.json"), before)
 
-    def test_catalog_only_refresh_describes_physical_columns_not_historical_names(self):
+    def test_catalog_only_refresh_preserves_authored_columns(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             request, staging, published = self._write_mismatched_schema_fixture(
                 Path(tmpdir)
@@ -251,7 +251,14 @@ class PortolanWorkflowTests(PublicationMechanicsMixin, unittest.TestCase):
                 promote=False,
             )
             self.assertEqual(
-                [column.name for column in record.columns], ["source_ID", "geometry"]
+                [column.name for column in record.columns], ["ID", "Shape"]
+            )
+            self.assertEqual(
+                record.columns,
+                columns_from_dictionary(json.loads(staging.read_bytes(
+                    request.dataset_slug, request.file_slug, request.version,
+                    "metadata/source/data_dictionary.json",
+                ))),
             )
             self.assertEqual(record.feature_count, 2)
 
